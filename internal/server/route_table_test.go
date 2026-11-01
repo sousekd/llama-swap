@@ -71,6 +71,8 @@ func TestServer_RouteAccess(t *testing.T) {
 		"GET /api/tailcat":                   operator,
 		"GET /api/peers":                     operator,
 		"POST /api/peers/{peer}/refresh":     operator,
+		"GET /api/freeze":                    operator,
+		"PUT /api/freeze":                    operator,
 		"GET /api/captures/{id}":             operator,
 		"DELETE /api/captures/{id}":          operator,
 		"/api/mcp":                           operator,
