@@ -73,6 +73,7 @@ func TestServer_RouteAccess(t *testing.T) {
 		"POST /api/peers/{peer}/refresh":     operator,
 		"GET /api/freeze":                    operator,
 		"PUT /api/freeze":                    operator,
+		"POST /api/verify-pin":               operator,
 		"GET /api/captures/{id}":             operator,
 		"DELETE /api/captures/{id}":          operator,
 		"/api/mcp":                           operator,

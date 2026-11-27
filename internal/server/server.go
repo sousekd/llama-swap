@@ -576,6 +576,7 @@ func (s *Server) routes() {
 	rt.handleFunc("PUT /api/freeze", grant.Operator, s.handleAPISetFreeze)
 	rt.handleFunc("GET /api/captures/{id}", grant.Operator, s.handleAPICapture)
 	rt.handleFunc("DELETE /api/captures/{id}", grant.Operator, s.handleAPIDeleteCapture)
+	rt.handleFunc("POST /api/verify-pin", grant.Operator, s.handleAPIVerifyPin)
 
 	// Stateless MCP server exposing llama-swap's own documentation as tools,
 	// consumed by the Playground's agentic chat and by any external MCP client.
