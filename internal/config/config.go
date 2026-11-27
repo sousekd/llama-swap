@@ -279,6 +279,10 @@ type Config struct {
 	// cannot be combined with RequiredAPIKeys. See EffectiveAuth.
 	Auth []AuthHook `yaml:"auth"`
 
+	// admin PIN to lock sensitive UI features (Activity capture details).
+	// Empty string disables the lock. See discussion #640.
+	AdminPin string `yaml:"adminPin"`
+
 	// support remote peers, see issue #433, #296
 	Peers PeerDictionaryConfig `yaml:"peers"`
 
