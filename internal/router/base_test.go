@@ -885,6 +885,65 @@ func TestBaseRouter_DispatchErrorFramedIntoLoadingStream(t *testing.T) {
 	}
 }
 
+type observerResetRecorder struct {
+	*httptest.ResponseRecorder
+	firstWrite chan struct{}
+	once       sync.Once
+	resets     int
+	writesSeen int
+	writesAt   int
+}
+
+func (r *observerResetRecorder) Write(b []byte) (int, error) {
+	r.writesSeen++
+	r.once.Do(func() { close(r.firstWrite) })
+	return r.ResponseRecorder.Write(b)
+}
+
+func (r *observerResetRecorder) ResetStreamObserver() {
+	r.resets++
+	r.writesAt = r.writesSeen
+}
+
+// TestBaseRouter_LoadingStreamResetsObserver verifies that synthetic loading
+// state frames (which carry object:"chat.completion.chunk" since #1417) are
+// fenced off from any downstream SSE observer before the real upstream handler
+// starts writing.
+func TestBaseRouter_LoadingStreamResetsObserver(t *testing.T) {
+	sendLoading := true
+	conf := config.Config{
+		HealthCheckTimeout: 5,
+		Models:             map[string]config.ModelConfig{"a": {SendLoadingState: &sendLoading}},
+	}
+	a := newFakeProcess("a")
+
+	b := newTestBaseWithConfig(t, conf, map[string]process.Process{"a": a}, &stubPlanner{})
+
+	rec := &observerResetRecorder{
+		ResponseRecorder: httptest.NewRecorder(),
+		firstWrite:       make(chan struct{}),
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		b.ServeHTTP(rec, newStreamRequest("a"))
+	}()
+
+	waitSignal(t, rec.firstWrite, "loading stream started")
+	a.markReady()
+	waitSignal(t, done, "request completed")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d want 200", rec.Code)
+	}
+	if rec.resets != 1 {
+		t.Fatalf("resets=%d want 1", rec.resets)
+	}
+	if rec.writesAt == 0 || rec.writesAt >= rec.writesSeen {
+		t.Fatalf("reset ran after %d of %d writes; want after loading writes and before upstream writes", rec.writesAt, rec.writesSeen)
+	}
+}
+
 func TestBaseRouter_Shutdown_StopsAllProcesses(t *testing.T) {
 	a := newFakeProcess("a")
 	a.markReady()
