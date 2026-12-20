@@ -1,6 +1,6 @@
 <script lang="ts">
   import { link } from "svelte-spa-router";
-  import { FerrisWheel, Boxes, Activity, Cat, ScrollText, Gauge, Cpu, Sun, Moon, Monitor, ChevronRight, Settings, CircleQuestionMark, Network, LogOut, Snowflake } from "@lucide/svelte";
+  import { FerrisWheel, Boxes, Activity, Cat, ScrollText, Gauge, Cpu, Sun, Moon, Monitor, ChevronRight, Settings, CircleQuestionMark, Network, LogOut, Snowflake, Lock } from "@lucide/svelte";
   import { signOut, signedIn } from "$lib/uiAuth";
   import * as Sidebar from "$lib/components/ui/sidebar/index.js";
   import * as Collapsible from "$lib/components/ui/collapsible/index.js";
@@ -10,6 +10,7 @@
   import { playgroundActivity, docsAgentStreaming } from "../stores/playgroundActivity";
   import { performanceEnabled, models, tailcatStatus, helpAgentEnabled } from "../stores/api";
   import { setFreeze, swapsFrozen } from "../stores/freeze";
+  import { isLocked } from "../stores/pin";
   import { showUnlistedModels, groupByClass } from "../stores/modelDisplay";
   import { modelsMenuOpen, peersMenuOpen, modelsGroupsCollapsed } from "../stores/sidebar";
   import { groupModelsByClass, modelClassLabels, sectionStatusDotColor } from "../lib/modelClasses";
@@ -18,6 +19,7 @@
   import { groupModelsByPeer, peerLocalModelID } from "../lib/modelUtils";
   import ConnectionStatus from "./ConnectionStatus.svelte";
   import MiddleTruncate from "./MiddleTruncate.svelte";
+  import PinDialog from "./PinDialog.svelte";
 
   function handleTitleChange(newTitle: string): void {
     const sanitized = newTitle.replace(/\n/g, "").trim().substring(0, 64) || "llama-swap";
@@ -114,6 +116,7 @@
   };
 
   let freezeBusy = $state(false);
+  let pinDialogOpen = $state(false);
 
   async function toggleSwapFreeze(): Promise<void> {
     freezeBusy = true;
@@ -473,6 +476,17 @@
           <Snowflake class={freezeBusy ? "animate-spin" : ""} />
           <span class="sr-only">{$swapsFrozen ? "Resume model swaps" : "Freeze model swaps"}</span>
         </Button>
+        {#if $isLocked}
+          <Button
+            variant="ghost"
+            size="icon"
+            onclick={() => (pinDialogOpen = true)}
+            title="Unlock admin features"
+          >
+            <Lock />
+            <span class="sr-only">Unlock admin features</span>
+          </Button>
+        {/if}
         {#if $signedIn}
           <Button variant="ghost" size="icon" onclick={handleSignOut} title="Sign out">
             <LogOut />
@@ -487,3 +501,5 @@
   </Sidebar.Footer>
   <Sidebar.Rail />
 </Sidebar.Root>
+
+<PinDialog bind:open={pinDialogOpen} />
