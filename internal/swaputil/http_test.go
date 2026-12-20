@@ -1139,6 +1139,37 @@ func TestFetchContext_BodyOverSizeCap(t *testing.T) {
 	}
 }
 
+type testStreamResetWriter struct {
+	*httptest.ResponseRecorder
+	resets int
+}
+
+func (w *testStreamResetWriter) ResetStreamObserver() { w.resets++ }
+
+type testUnwrapWriter struct {
+	http.ResponseWriter
+}
+
+func (w *testUnwrapWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func TestResetStreamObserver(t *testing.T) {
+	direct := &testStreamResetWriter{ResponseRecorder: httptest.NewRecorder()}
+	ResetStreamObserver(direct)
+	if direct.resets != 1 {
+		t.Fatalf("direct resets = %d, want 1", direct.resets)
+	}
+
+	inner := &testStreamResetWriter{ResponseRecorder: httptest.NewRecorder()}
+	ResetStreamObserver(&testUnwrapWriter{ResponseWriter: inner})
+	if inner.resets != 1 {
+		t.Fatalf("unwrapped resets = %d, want 1", inner.resets)
+	}
+
+	// Plain ResponseWriters and nil are no-ops.
+	ResetStreamObserver(httptest.NewRecorder())
+	ResetStreamObserver(nil)
+}
+
 func TestReplaceRequestModel_MultipartKeepsFilePartHeaders(t *testing.T) {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
