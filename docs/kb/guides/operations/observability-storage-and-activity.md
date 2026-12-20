@@ -2,8 +2,8 @@
 title: Observability, storage and Activity
 summary: Use logs, metrics, captures and the Activity view to diagnose requests and retain useful history.
 category: guides
-tags: [operations, logs, metrics, activity, captures, stdout, http, realtime, websocket]
-config_keys: [logLevel, logToStdout, metricsMaxInMemory, captureBuffer, store.path, store.persistCaptures]
+tags: [operations, logs, metrics, activity, captures, stdout, http, realtime, websocket, admin-pin]
+config_keys: [logLevel, logToStdout, metricsMaxInMemory, captureBuffer, store.path, store.persistCaptures, adminPin]
 updated: 2026-11-03
 ---
 
@@ -144,3 +144,18 @@ reports cache tokens, because those buckets need a reported cached count.
 Buffering, chunk batching, and multiple choices affect accuracy. Compressed,
 incomplete, usage-free, single-token, and single-write streams leave the rate
 unavailable. Other API stream formats are not estimated.
+
+## Activity capture UI lock
+
+This fork can require a PIN before the Activity capture View control is usable:
+
+```yaml
+adminPin: "1234"
+```
+
+Unlock lasts for the browser session; without `adminPin`, the UI is unlocked.
+The PIN is separate from request auth and from the UI's API-key sign-in: sign
+in first, then unlock captures. It gates only the View control; deleting a
+capture stays available while locked, and metrics, capture APIs and database
+files are never protected. Treat it as a lightweight UI privacy barrier, not
+authentication, and do not use it to secure sensitive stored captures.
