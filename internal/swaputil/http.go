@@ -46,6 +46,7 @@ var (
 	ErrInferencePaused   = fmt.Errorf("all inference is paused")
 	ErrModelPaused       = fmt.Errorf("model inference is paused")
 	ErrLocksUnreadable   = fmt.Errorf("inference locks could not be read")
+	ErrSwapsFrozen       = fmt.Errorf("model swaps are frozen")
 )
 
 // IsWebSocketUpgrade reports whether r contains a valid websocket protocol
@@ -201,6 +202,8 @@ func SendError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrLocksUnreadable):
 		// The cause is a store error, which is not for the client.
 		SendResponse(w, r, http.StatusServiceUnavailable, ErrLocksUnreadable.Error())
+	case errors.Is(err, ErrSwapsFrozen):
+		SendResponse(w, r, http.StatusConflict, "loading this model would unload a running model while swaps are frozen")
 	default:
 		SendResponse(w, r, http.StatusInternalServerError, fmt.Sprintf("unspecific error: %v", err))
 	}

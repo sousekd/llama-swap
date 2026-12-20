@@ -1,10 +1,10 @@
 ---
 title: Automatic model unloading with ttl
-summary: How ttl, globalTTL, unloadTimeout and Docker cmdStop interact, plus how to unload on demand or pause inference.
+summary: How ttl, globalTTL, unloadTimeout and Docker cmdStop interact, plus how to unload on demand, pause inference, or freeze swaps.
 category: guides
-tags: [ttl, unload, vram, memory, idle, docker, container, cmd-stop, pause, resume, gaming]
+tags: [ttl, unload, vram, memory, idle, docker, container, cmd-stop, pause, resume, gaming, freeze, swap, fit]
 config_keys: [globalTTL, unloadTimeout, models.*.ttl, models.*.unloadTimeout, models.*.cmdStop, models.*.compat.ignoreWebsockets]
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Automatic model unloading with ttl
@@ -113,6 +113,42 @@ models are not affected. Pause state is saved in the configured store and kept
 across restarts and config reloads. It stays with that store: after a change to
 the store's path, the locks saved at the new path apply. An in-memory store
 loses them on restart, or when a reload changes the store settings.
+
+## Freezing swaps
+
+Locking inference (globally or per model) unloads the locked models and rejects
+all requests for them with a `503`. To keep the models that are already loaded
+serving while refusing loads that would evict one of them, freeze swaps instead:
+
+```console
+$ curl -X PUT http://localhost:8080/api/freeze \
+    -H 'Content-Type: application/json' -d '{"frozen": true}'
+$ curl -X PUT http://localhost:8080/api/freeze \
+    -H 'Content-Type: application/json' -d '{"frozen": false}'
+```
+
+`GET /api/freeze` reports the current state, the sidebar's snowflake button
+toggles it, and `/api/events` broadcasts `freezeChanged` updates so other open
+web UI tabs stay in sync. A request that would evict a running model gets a `409`
+with the message `loading this model would unload a running model while swaps
+are frozen`. Running models keep serving, swaps already in flight are not
+interrupted, loads that fit alongside the resident models still start, and TTL
+expiry and manual unloads still work.
+
+Freeze is narrower than inference locking: locking unloads the locked models,
+persists in the store across restarts and config reloads, and rejects requests
+with a `503`, while freeze is runtime-only, resets on restart or config reload,
+and leaves the resident set serving. When both are active, global and per-model
+locks reject the request with `503` before the swap freeze is consulted.
+
+The `fit` selector's `no_evict` setting also declines swaps, one selector at a
+time. With `no_evict: true`, a request whose targets all need an eviction gets
+a `429` with the message `no selector target fits without evicting a running
+model`. Selection runs before freeze, so a fit selector that finds a target
+fitting alongside the resident models starts it even while swaps are frozen,
+and a frozen server only reports the `409` when nothing fits. Freeze is what
+covers manual `/upstream/...` loads, realtime sessions, queued requests, and
+every router mode other than `fit`.
 
 ## Picking a value
 

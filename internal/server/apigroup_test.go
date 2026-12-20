@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/mostlygeek/llama-swap/internal/event"
 	"github.com/mostlygeek/llama-swap/internal/hw"
 	"github.com/mostlygeek/llama-swap/internal/store"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
@@ -313,6 +314,139 @@ func TestServer_APIVersion(t *testing.T) {
 	}
 	if got["version"] != "1.2.3" || got["commit"] != "deadbeef" || got["build_date"] != "2026-05-19" {
 		t.Errorf("body = %v", got)
+	}
+}
+
+func TestServer_APIFreeze(t *testing.T) {
+	local := newStubRouter(nil, "")
+	s := newTestServer(local, newStubRouter(nil, ""))
+
+	request := func(method, body string) (int, bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(method, "/api/freeze", strings.NewReader(body)))
+		var response struct {
+			Frozen bool `json:"frozen"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &response)
+		return w.Code, response.Frozen
+	}
+
+	if code, frozen := request(http.MethodGet, ""); code != http.StatusOK || frozen {
+		t.Fatalf("initial GET: code=%d frozen=%v, want 200 false", code, frozen)
+	}
+	if code, frozen := request(http.MethodPut, `{"frozen":true}`); code != http.StatusOK || !frozen {
+		t.Fatalf("PUT true: code=%d frozen=%v, want 200 true", code, frozen)
+	}
+	if code, frozen := request(http.MethodGet, ""); code != http.StatusOK || !frozen {
+		t.Fatalf("final GET: code=%d frozen=%v, want 200 true", code, frozen)
+	}
+	if code, _ := request(http.MethodPut, "not json"); code != http.StatusBadRequest {
+		t.Fatalf("bad PUT: code=%d, want 400", code)
+	}
+}
+
+func TestServer_APIFreeze_EmitsAndBroadcastsChanges(t *testing.T) {
+	s := newTestServer(newStubRouter(nil, ""), newStubRouter(nil, ""))
+
+	got := make(chan swaputil.SwapsFrozenEvent, 4)
+	cancel := event.On(func(e swaputil.SwapsFrozenEvent) { got <- e })
+	defer cancel()
+
+	put := func(body string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/freeze", strings.NewReader(body)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("PUT %s: status=%d, want 200", body, w.Code)
+		}
+	}
+
+	// Changing state emits once; repeating the same state is a no-op.
+	w := serveLogEvents(t, s, "/api/events", func() {
+		put(`{"frozen":true}`)
+		put(`{"frozen":true}`)
+		put(`{"frozen":false}`)
+	})
+
+	for _, want := range []bool{true, false} {
+		select {
+		case ev := <-got:
+			if ev.Frozen != want {
+				t.Fatalf("event.Frozen = %v, want %v", ev.Frozen, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for SwapsFrozenEvent{Frozen: %v}", want)
+		}
+	}
+	select {
+	case extra := <-got:
+		t.Fatalf("unexpected duplicate event: %+v", extra)
+	default:
+	}
+
+	body := w.Body.String()
+	for _, want := range []string{`"type":"freezeChanged","data":"{\"frozen\":false}"`, `"type":"freezeChanged","data":"{\"frozen\":true}"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("SSE stream missing %s; body=%q", want, body)
+		}
+	}
+}
+
+func TestServer_APIFreeze_LockPrecedence(t *testing.T) {
+	cfg := config.Config{
+		Models: map[string]config.ModelConfig{
+			"m1": {Cmd: "echo"},
+			"m2": {Cmd: "echo"},
+		},
+	}
+	local := newStubRouter([]string{"m1", "m2"}, "ok")
+	local.serveHTTP = func(w http.ResponseWriter, r *http.Request) {
+		if local.SwapsFrozen() {
+			swaputil.SendError(w, r, swaputil.ErrSwapsFrozen)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}
+	s := newTestServerWithConfig(cfg, local, newStubRouter(nil, ""))
+
+	// Freeze swaps and lock only m1.
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/freeze", strings.NewReader(`{"frozen":true}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("PUT /api/freeze: status=%d, want 200", w.Code)
+	}
+	w = httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/models/pause/m1", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST /api/models/pause/m1: status=%d, want 200", w.Code)
+	}
+
+	chatReq := func(model string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"`+model+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Per-model lock rejects with 503 before the router's 409 freeze guard.
+	if got := chatReq("m1"); got.Code != http.StatusServiceUnavailable {
+		t.Fatalf("locked m1 while frozen: status=%d body=%q, want 503", got.Code, got.Body.String())
+	}
+	// Unlocked m2 reaches the router and gets 409 from swap freeze.
+	if got := chatReq("m2"); got.Code != http.StatusConflict {
+		t.Fatalf("unlocked m2 while frozen: status=%d body=%q, want 409", got.Code, got.Body.String())
+	}
+
+	// Global lock also rejects m2 with 503 before freeze.
+	w = httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/models/pause", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST /api/models/pause: status=%d, want 200", w.Code)
+	}
+	if got := chatReq("m2"); got.Code != http.StatusServiceUnavailable {
+		t.Fatalf("m2 while globally locked and frozen: status=%d body=%q, want 503", got.Code, got.Body.String())
 	}
 }
 
@@ -649,7 +783,7 @@ func TestServer_APIEvents_InitialPayload(t *testing.T) {
 	}
 
 	body := w.Body.String()
-	for _, want := range []string{`"type":"modelStatus"`, `"type":"inflight"`, `"type":"uiConfig"`, `"type":"profileChanged"`, `"type":"pauseChanged"`, `X-Trace-ID`, `\"helpagent\":{\"disable\":true}`} {
+	for _, want := range []string{`"type":"modelStatus"`, `"type":"inflight"`, `"type":"uiConfig"`, `"type":"profileChanged"`, `"type":"pauseChanged"`, `"type":"freezeChanged"`, `X-Trace-ID`, `\"helpagent\":{\"disable\":true}`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("initial SSE payload missing %s; body=%q", want, body)
 		}
