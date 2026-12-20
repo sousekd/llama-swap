@@ -23,6 +23,7 @@ import { appendActivityFilters, type ActivityFilters } from "../lib/activityFilt
 import { connectServerEvents } from "../lib/serverEvents";
 import { apiFetch } from "../lib/uiAuth";
 import { connectionState } from "./theme";
+import { applyFreezeEvent, resetFreezeState } from "./freeze";
 
 // Stores
 export const models = writable<Model[]>([]);
@@ -93,6 +94,7 @@ export function enableAPIEvents(enabled: boolean): void {
     profileRevision++;
     inferencePaused.set(false);
     pausedModels.set({});
+    resetFreezeState();
     return;
   }
 
@@ -112,6 +114,7 @@ export function enableAPIEvents(enabled: boolean): void {
     profileRevision++;
     inferencePaused.set(false);
     pausedModels.set({});
+    resetFreezeState();
     connectionState.set("connected");
     void fetchProfiles().catch((error) => console.error(error));
     void fetchTailcatStatus().catch((error) => console.error(error));
@@ -196,6 +199,14 @@ export function handleAPIEventMessage(data: string): void {
       const state = JSON.parse(message.data) as { paused: boolean; models: Record<string, boolean> };
       inferencePaused.set(state.paused);
       pausedModels.set(state.models);
+      break;
+    }
+
+    case "freezeChanged": {
+      const state = JSON.parse(message.data) as { frozen: boolean };
+      if (typeof state.frozen === "boolean") {
+        applyFreezeEvent(state.frozen);
+      }
       break;
     }
   }
