@@ -12,6 +12,7 @@ import (
 const redactFixture = `
 apiKeys:
   - "sk-frontdoorkey1234567890abcd"
+adminPin: "9876-secret-pin"
 macros:
   hftoken: "hf_AAAAAAAAAAAAAAAAAAAAAAAA"
   modelpath: "/models/qwen3.gguf"
@@ -46,6 +47,7 @@ func TestConfig_RedactedYAML_RemovesEveryCredential(t *testing.T) {
 
 	for _, leak := range []string{
 		"sk-frontdoorkey1234567890abcd",
+		"9876-secret-pin",
 		"sk-inline1234567890abcdef",
 		"hf_AAAAAAAAAAAAAAAAAAAAAAAA",
 		"hf_BBBBBBBBBBBBBBBBBBBBBBBB",
