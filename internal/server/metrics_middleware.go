@@ -106,6 +106,11 @@ func CreateMetricsMiddleware(mm *metricsMonitor, cfg config.Config) chain.Middle
 				job = &jobRow{mm: mm, task: task, start: resp.start}
 				ctx = withJobRow(ctx, job)
 			}
+			// nil for anything but Chat Completions, realtime included.
+			resp.chat = newChatStreamObserver(checkPath)
+			if resp.chat != nil {
+				resp.chat.start = resp.start
+			}
 			r = r.WithContext(ctx)
 			ex.Attach(resp)
 			var session *realtimeSession

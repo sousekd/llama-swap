@@ -408,6 +408,7 @@ func (mp *metricsMonitor) record(modelID string, task hint.Task, r *http.Request
 	} else if u.Found {
 		tm.Tokens = u.Tokens
 		tm.DurationMs = u.DurationMs
+		resp.chat.applyRateFallback(&tm.Tokens)
 	}
 	if err == nil && resp.stream == nil && usage.FormatOf(ex.Header().Get("Content-Type")) == usage.FormatJSON {
 		tm.TaskResults = usage.ReadResults(task, body)
