@@ -118,6 +118,30 @@ type AbortMarker interface {
 	MarkAborted()
 }
 
+// StreamObserverResetter is implemented by response recorders that observe
+// streamed SSE chunks as they pass through. Calling ResetStreamObserver
+// discards anything observed so far (for example, synthetic loading-state
+// frames written before the upstream response starts).
+type StreamObserverResetter interface {
+	ResetStreamObserver()
+}
+
+// ResetStreamObserver resets any stream observer attached to w (or to a
+// wrapped ResponseWriter reachable through Unwrap).
+func ResetStreamObserver(w http.ResponseWriter) {
+	for w != nil {
+		if r, ok := w.(StreamObserverResetter); ok {
+			r.ResetStreamObserver()
+			return
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = u.Unwrap()
+	}
+}
+
 // clientCtxKey carries the connection's own context past middleware that derive
 // cancellable child contexts from it.
 type clientCtxKey struct{}
