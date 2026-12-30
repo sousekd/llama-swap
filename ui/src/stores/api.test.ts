@@ -28,6 +28,7 @@ import {
   helpAgentEnabled,
   unloadSingleModel,
 } from "./api";
+import { resetFreezeState, swapsFrozen } from "./freeze";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -37,6 +38,7 @@ afterEach(() => {
   activeProfile.set(null);
   inferencePaused.set(false);
   pausedModels.set({});
+  resetFreezeState();
   tailcatStatus.set({ enabled: false, address: "", models: [] });
 });
 
@@ -369,6 +371,20 @@ describe("api store event handling", () => {
       data: JSON.stringify({ paused: false, models: {} }),
     }));
     expect(get(pausedModels)).toEqual({});
+  });
+
+  it("applies freeze change events", () => {
+    resetFreezeState();
+    handleAPIEventMessage(JSON.stringify({
+      type: "freezeChanged",
+      data: JSON.stringify({ frozen: true }),
+    }));
+    expect(get(swapsFrozen)).toBe(true);
+    handleAPIEventMessage(JSON.stringify({
+      type: "freezeChanged",
+      data: JSON.stringify({ frozen: false }),
+    }));
+    expect(get(swapsFrozen)).toBe(false);
   });
 
   it("pauses through the API and leaves the state to the event", async () => {
