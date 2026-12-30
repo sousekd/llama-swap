@@ -362,6 +362,7 @@ func (mp *metricsMonitor) record(modelID string, task hint.Task, r *http.Request
 	} else if u.Found {
 		tm.Tokens = u.Tokens
 		tm.DurationMs = u.DurationMs
+		resp.chat.applyRateFallback(&tm.Tokens)
 	}
 
 	tm.CaptureID = mp.newCaptureID(tm.Timestamp)

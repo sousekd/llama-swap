@@ -698,6 +698,7 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				lw.sendError(streamErr)
 			}
 			lw.release()
+			swaputil.ResetStreamObserver(w)
 		}
 	}
 

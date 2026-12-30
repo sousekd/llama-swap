@@ -30,6 +30,16 @@ type Observer interface {
 	Data(p []byte)
 }
 
+// WriteObserver may be implemented by an Observer that also needs the bytes
+// about to be sent and the result of sending them. WriteStart runs before the
+// client can block the write, so timing taken there excludes client
+// backpressure. WriteEnd runs after Data with the number of bytes the client
+// accepted and the error, if any.
+type WriteObserver interface {
+	WriteStart(p []byte)
+	WriteEnd(n int, err error)
+}
+
 // ConnObserver is shown a connection a handler hijacked, such as a websocket.
 // The two directions are usually copied by different goroutines, so its
 // methods may run at the same time. The slices are only valid during the call.
@@ -64,6 +74,17 @@ func Wrap(w http.ResponseWriter) *Writer {
 // Attach adds an observer. Attach before the response starts: an observer is
 // not shown what was sent earlier.
 func (w *Writer) Attach(o Observer) { w.observers = append(w.observers, o) }
+
+// ResetStreamObserver implements swaputil.StreamObserverResetter so synthetic
+// frames written before the upstream starts can be discarded from observers
+// that measure the stream.
+func (w *Writer) ResetStreamObserver() {
+	for _, o := range w.observers {
+		if r, ok := o.(swaputil.StreamObserverResetter); ok {
+			r.ResetStreamObserver()
+		}
+	}
+}
 
 // AttachConn adds an observer for the connection Hijack returns. Attach before
 // the connection is hijacked.
@@ -105,11 +126,21 @@ func (w *Writer) Write(p []byte) (int, error) {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
 	}
+	for _, o := range w.observers {
+		if wo, ok := o.(WriteObserver); ok {
+			wo.WriteStart(p)
+		}
+	}
 	n, err := w.ResponseWriter.Write(p)
 	// After a protocol upgrade the bytes are framed data, not a body.
 	if n > 0 && w.status != http.StatusSwitchingProtocols {
 		for _, o := range w.observers {
 			o.Data(p[:n])
+		}
+	}
+	for _, o := range w.observers {
+		if wo, ok := o.(WriteObserver); ok {
+			wo.WriteEnd(n, err)
 		}
 	}
 	return n, err

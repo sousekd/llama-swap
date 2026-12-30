@@ -118,3 +118,29 @@ What goes wrong:
 
 Do not put secrets in captures or debug logs. Reduce retention after diagnosing
 an issue.
+
+## Streamed Chat decode speed fallback
+
+Activity prefers rates reported by the inference engine. For streamed Chat
+Completions, a missing Decode rate falls back to a proxy-observed estimate,
+including for recognized engines that omit timing fields. A final usage chunk
+(with empty/absent `choices` or a `finish_reason`) carrying an exact
+`completion_tokens` count is required. Some backends require clients to request
+`stream_options.include_usage`; llama-swap does not rewrite requests to enable
+it.
+
+The Decode estimate divides the remaining output tokens (`completion_tokens - 1`)
+by the first-to-last output chunk interval, which excludes model loading
+(including `sendLoadingState` progress frames), queueing, and prefill time.
+Reported rates, including zero, are never replaced, and Prefill rate
+(`PromptPerSecond`) and server-reported phase durations (`PromptMs`, `DecodeMs`)
+are never fabricated.
+
+These values appear in the Decode column, Activity exports, and the Activity
+Overview `Tokens/sec` chart (which infers decode processing time from
+`tokens_per_second` instead of falling back to whole-request duration). The
+Diagnostics prompt-size speed buckets also include them when the response
+reports cache tokens, because those buckets need a reported cached count.
+Buffering, chunk batching, and multiple choices affect accuracy. Compressed,
+incomplete, usage-free, single-token, and single-write streams leave the rate
+unavailable. Other API stream formats are not estimated.

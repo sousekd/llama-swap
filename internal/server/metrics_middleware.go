@@ -95,6 +95,11 @@ func CreateMetricsMiddleware(mm *metricsMonitor, cfg config.Config) chain.Middle
 
 			ex := exchange.Wrap(w)
 			resp := newResponseObserver(ex, r.URL.Path, h, capturing && cf&captureRespBody != 0)
+			// nil for anything but Chat Completions, realtime included.
+			resp.chat = newChatStreamObserver(checkPath)
+			if resp.chat != nil {
+				resp.chat.start = resp.start
+			}
 			ex.Attach(resp)
 			var session *realtimeSession
 			if websocket {
