@@ -699,6 +699,7 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				swaputil.MarkAborted(w)
 			}
 			lw.release()
+			swaputil.ResetStreamObserver(w)
 		}
 	}
 

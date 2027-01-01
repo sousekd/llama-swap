@@ -23,6 +23,7 @@ type responseObserver struct {
 	capture bool // the capture stores the response body
 
 	stream *usage.Stream // nil unless usage is read from a stream
+	chat   *chatStreamObserver
 	keep   bool
 	body   bytes.Buffer
 	size   int64 // body bytes sent, kept or not
@@ -34,6 +35,9 @@ func newResponseObserver(ex *exchange.Writer, path string, h *hint.Request, capt
 
 // Header implements exchange.Observer.
 func (o *responseObserver) Header(status int, h http.Header) {
+	if o.chat != nil {
+		o.chat.Header(status, h)
+	}
 	if status != http.StatusOK || h.Get("Content-Encoding") != "" {
 		o.keep = true
 		return
@@ -53,8 +57,32 @@ func (o *responseObserver) Data(p []byte) {
 	if o.stream != nil {
 		o.stream.Write(p)
 	}
+	if o.chat != nil {
+		o.chat.Data(p)
+	}
 	if o.keep {
 		o.body.Write(p)
+	}
+}
+
+// WriteStart implements exchange.WriteObserver.
+func (o *responseObserver) WriteStart(p []byte) {
+	if o.chat != nil {
+		o.chat.WriteStart(p)
+	}
+}
+
+// WriteEnd implements exchange.WriteObserver.
+func (o *responseObserver) WriteEnd(n int, err error) {
+	if o.chat != nil {
+		o.chat.WriteEnd(n, err)
+	}
+}
+
+// ResetStreamObserver implements swaputil.StreamObserverResetter.
+func (o *responseObserver) ResetStreamObserver() {
+	if o.chat != nil {
+		o.chat.ResetStreamObserver()
 	}
 }
 
