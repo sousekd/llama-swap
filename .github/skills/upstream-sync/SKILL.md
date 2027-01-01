@@ -258,9 +258,14 @@ delete it after merge or closure.
    - the candidate merge list;
    - the first-parent local replay list;
   - working-tree, worktree, and stash state.
-4. Capture fresh format, static-analysis, Go-test, and UI-test baselines on old
-  staging and the reviewed upstream in a detached worktree. Prior sync notes
-  are clues, not a failure allowlist. Report confirmed baseline failures.
+4. Capture fresh, fast baselines on old staging and the reviewed upstream in
+  detached worktrees: format, responder build, static analysis, build, short Go
+  tests, and UI check/test. The full race, browser, and embedded matrices are
+  required once on the final integration tip in step 8; do not run them on both
+  baselines first. If the integration run has an unexplained failure, run only
+  the failing package or test with identical flags on old staging and the
+  reviewed upstream. Prior sync notes are clues, not a failure allowlist.
+  Report confirmed baseline failures.
 5. Preserve dirty work as described above.
 
 Keep a journal under `build/` with pinned refs, commit mappings, command exit
@@ -309,7 +314,9 @@ For each durable `candidate/*` branch:
   suites and reconcile their imports/helpers rather than choosing one side.
 4. Verify the candidate has no local-only imports, docs, configuration, or
    assumptions.
-5. Run focused and full relevant validation.
+5. Run focused validation for the touched packages and tests only. Do not run
+  the full suite or slow package-wide sweeps such as `internal/server` and
+  `internal/process` here; the complete suite runs once in step 8.
 6. Review, then push changed history with
   `--force-with-lease=refs/heads/candidate/<name>:<old-remote-SHA>`.
   Stop on lease rejection and verify the new live remote SHA.
@@ -329,9 +336,11 @@ git merge --no-ff candidate/<first> -m "Merge candidate/<first>"
 git merge --no-ff candidate/<second> -m "Merge candidate/<second>"
 ```
 
-Use a stable documented order. Validate after each merge. Candidate branches
-must remain independent even though staging composes them. Verify each merge's
-second parent is the reviewed candidate tip.
+Use a stable documented order. Validate after each merge with a compile check
+and focused tests for that candidate's behavior only; do not rerun the full
+suite after every merge. Candidate branches must remain independent even though
+staging composes them. Verify each merge's second parent is the reviewed
+candidate tip.
 
 ### 6. Replay local-only commits
 
@@ -344,7 +353,8 @@ git rev-list --first-parent --reverse --no-merges \
 
 Record an old-to-new mapping when commits are intentionally consolidated,
 split, replaced, or dropped. Replay each remaining local commit one at a time.
-Validate after every code commit. Pure docs commits may be consolidated when the
+After each code commit, run focused tests for what it changed; do not run the
+full suite after each commit. Pure docs commits may be consolidated when the
 planned mapping says so.
 
 Conflict rules:
@@ -381,7 +391,11 @@ features, and previously retired features accurately.
 ### 8. Validate
 
 Derive focused tests from each changed commit. Then run the complete available
-suite. Run commands separately and retain complete output and actual exit
+suite once on the final integration tip. Do not repeat it after every merge or
+commit, and do not rerun unchanged steps after a load-related timeout. Do not
+run another heavy validation command or a review agent that executes tests while
+the suite runs; CPU contention can turn deadline-guarded tests into false
+failures. Run commands separately and retain complete output and actual exit
 codes; truncated pipelines or a trailing successful command can hide failures.
 
 Linux/macOS:
@@ -402,9 +416,7 @@ Windows in this repository:
 ```powershell
 .dev/check-go-format.ps1
 go test -short -count=1 ./internal/... ./docs/... ./docbot/...
-go test -race -count=1 -short . ./internal/... ./docs/... ./docbot/...
 go test -race -count=1 . ./internal/... ./docs/... ./docbot/...
-go test -count=1 .
 staticcheck ./internal/...
 go build ./...
 npm --prefix ui run check
@@ -414,7 +426,10 @@ npm --prefix ui run test:browser
 ```
 
 `make test-dev` and `make test-all` already include `./docs/...` and
-`./docbot/...`; keep the explicit Windows lines in step with them.
+`./docbot/...`; the Windows lines mirror `make test` plus `make test-all`. The
+full race suite is mandatory once on the final integration tip; do not skip it.
+Do not add a separate `-race -short` pass or a duplicate non-race root pass
+unless a specific failure needs it.
 
 Prepare dependencies in each validation worktree and build its test responder
 (`go build -o build/simple-responder.exe ./cmd/simple-responder` on Windows).
@@ -433,6 +448,11 @@ counts across different candidate compositions. For an unexplained failure,
 retain its trace and repeat the focused check on integration and the relevant
 upstream/pre-sync baseline under the same conditions. Passing reruns alone do
 not establish an upstream flake. Do not fix unrelated baseline noise here.
+
+Repeated full-suite runs are not a validation step: rerun only the failing
+package or test after a fix, or after ruling out competing processes and load.
+Once a run has only the recorded baseline diagnostics, promote without another
+full pass.
 
 Known Windows pitfalls (reconfirm each sync, never blanket-ignore failures):
 
